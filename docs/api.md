@@ -10,16 +10,16 @@ The batteries-included barrel and the entry most consumers use – a curated, **
 import {fromUrl, metadata, parse, select} from 'hypertag'
 ```
 
-**Exports:** `parse`, `parseAttrs`, `stripComments`, `extend` (core); `select`; `sanitize`, `decode`, `cleanUrl`; `ld`, `asName`, `asUrl`; `metadata`, `extract`, `rules`, `favicon`, `favicons`; `fromUrl`, `oembed`; `oembedEndpoint`, `providers`.
+**Exports:** `parse`, `parseAttrs`, `stripComments`, `extend` (core); `select`; `sanitize`, `decode`, `cleanUrl`; `ld`, `asName`, `asUrl`; `metadata`, `extract`, `rules`, `favicon`, `favicons`, `ogImages`, `ogVideos`; `fromUrl`, `oembed`; `oembedEndpoint`, `providers`.
 
-There is **no default export**. Names that would collide across layers stay on their own subpaths rather than the barrel: the `meta` source-helpers (`meta`, `link`, `content`, `attr`, `ld`, `ldName`, `ldUrl`) come only from `hypertag/meta`, and the `pick` / `.compile` helpers only from `hypertag/select` and `hypertag/ld` (so the barrel's `ld` is unambiguously the JSON-LD-layer function). ESM-only with `sideEffects:false`, so tree-shaking trims what you do not use; a size-minimizing consumer imports the specific layer instead (`hypertag/parse` is ~0.7 kB against the barrel's ~6.6 kB).
+There is **no default export**. Names that would collide across layers stay on their own subpaths rather than the barrel: the `meta` source-helpers (`meta`, `link`, `content`, `attr`, `ld`, `ldName`, `ldUrl`) come only from `hypertag/meta`, and the `pick` / `.compile` helpers only from `hypertag/select` and `hypertag/ld` (so the barrel's `ld` is unambiguously the JSON-LD-layer function). ESM-only with `sideEffects:false`, so tree-shaking trims what you do not use; a size-minimizing consumer imports the specific layer instead (`hypertag/parse` is ~0.9 kB against the barrel's ~7.2 kB).
 
 ## `hypertag/meta`
 
 The extractor – the point of the library. Turns HTML into the cooked link-preview card.
 
 **`metadata(source, url?, options?)` → `object`** – the batteries-included extractor. With no `options` it returns the default 21-field card (`title`, `description`, `image`, `imageAlt`, `imageWidth`, `imageHeight`, `url`, `type`, `author`, `date`, `publisher`, `keywords`, `locale`, `themeColor`, `twitterCard`, `video`, `audio`, plus the derived `icon`, `domain`, `lang`, `contentType`).
-- `url` *(string, optional)* – the page URL, base for resolving relative URL fields and the `/favicon.ico` fallback.
+- `url` *(string, optional)* – the page URL, base for resolving relative URL fields and the `/favicon.ico` fallback. A `<base href>` on the page takes precedence for relative URLs, as in browsers.
 - `options.rules` *(Rules, optional)* – run the pure engine with your own rules instead (no `icon`/`domain`/… – just your fields).
 - `options.oembedDiscovery` *(boolean, optional)* – also add `oembedUrl`, the page's oEmbed discovery endpoint (extraction only – fetches nothing). **Off by default:** a card already has title/image/description from the OG tags, so it's only worth it for the embed markup, or for URLs you can't scrape (see `hypertag/oembed`).
 
@@ -33,6 +33,7 @@ The extractor – the point of the library. Turns HTML into the cooked link-prev
 
 **`favicons(source, url?)` → `Icon[]`** – every `<link rel*=icon>` resolved against `url` and ranked best-first (SVG / `sizes="any"`, then largest raster, then apple-touch-icon; `mask-icon` and hrefless links dropped). `Icon` is `{ url, rel, sizes, type }`.
 **`favicon(source, url?)` → `string | null`** – the single best icon URL, or `/favicon.ico` at the origin when none is declared, or `null` when there is nothing and no `url`.
+**`ogImages(source, url?)` / `ogVideos(source, url?)` → `Media[]`** – every `og:image` / `og:video` the page declares, in document order (the card holds only the first). `Media` is `{ url }` plus `secureUrl`, `width`, `height`, `alt` and `type` when declared.
 **`rules`** – the default (overridable) rules object.
 
 The `meta` source-helpers (`meta`, `link`, `content`, `attr`, `ld`, `ldName`, `ldUrl`) are exported from this subpath, not from the `hypertag` barrel.
@@ -74,7 +75,7 @@ const embed = endpoint ? await oembed(endpoint) : null   // the provider's embed
 
 ## `hypertag/parse`
 
-The core, and the floor the extractor is built on. Scans HTML once and returns matched tags as plain objects – zero-dependency, edge-sized. Imported on its own (`import parse from 'hypertag/parse'`) it is the ~0.7 kB tiny primitive.
+The core, and the floor the extractor is built on. Scans HTML once and returns matched tags as plain objects – zero-dependency, edge-sized. Imported on its own (`import parse from 'hypertag/parse'`) it is the ~0.9 kB tiny primitive.
 
 **`parse(source, tags, options?, cache?)` → `Tag[]`**
 Scans `source` once and returns every matching tag as a plain object.
@@ -83,6 +84,8 @@ Scans `source` once and returns every matching tag as a plain object.
 - `options` *(object, optional)* – `tagKey` (key for the tag name, default `'$tag'`), `content` (also capture element content, default `false`), `contentKey` (key for that content, default `'$content'`).
 - `cache` *(Map, optional)* – a caller-owned memo; identical parses of the same `source` are returned from it. Create one per operation and thread it through; it holds no shared state, so concurrent async operations never mix.
 - **Returns** an array of tags. Each attribute is its string value, or `true` when valueless; the tag name is under `tagKey`; with `content`, the element's content is under `contentKey`.
+
+Tags inside comments, `<script>`, `<style>`, `<textarea>`, `<title>` and `<template>` are not live markup and are not returned; the elements themselves are. A `>` inside a quoted value does not end a tag. The time grows with the length of the input, also for hostile input. One known limit: for speed only the wanted tags are read, so markup written unescaped inside another tag's attribute value (`<div data-x="<link …>">`) is still matched.
 
 **`parseAttrs(tagText, tagKey?)` → `Tag | undefined`** – parse a single tag's text (e.g. `'<meta name=x>'`) into an attribute object; `undefined` if it isn't a tag.
 **`stripComments(html)` → `string`** – remove `<!-- … -->` comments.

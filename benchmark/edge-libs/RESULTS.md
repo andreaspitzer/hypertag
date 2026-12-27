@@ -26,11 +26,11 @@ npm start           # extraction parity vs open-graph-scraper-lite, over saved f
 | library | ship size (gz) | vs hypertag | deps | shape |
 | --- | ---: | ---: | --- | --- |
 | openlink | 4.0 kB | 0.80x | 0 | fetch + extract |
-| **hypertag/meta** | **5.0 kB** | **1x** | **0** | extract (fetch opt-in) |
+| **hypertag/meta** | **5.6 kB** | **1x** | **0** | extract (fetch opt-in) |
 | linkpeek | 26.9 kB | 5.4x | htmlparser2 | fetch + extract |
 | open-graph-scraper-lite | 630.8 kB | 126x | cheerio, chardet, validator | extract only |
 
-hypertag/meta ships a **21-field** card (a superset of openlink's extractable field set) in 5.0 kB,
+hypertag/meta ships a **21-field** card (a superset of openlink's extractable field set) in 5.6 kB,
 0 deps. Two honest reads:
 - Against the **true extraction peer** (`open-graph-scraper-lite`), hypertag is **126x smaller** –
   it is cheerio underneath, so "lite" still ships a full parser tree.

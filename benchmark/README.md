@@ -58,7 +58,7 @@ fallback rules, a different and larger job.
   core, and the six opt-in layers). Each row imports that entry the way a
   consumer uses it and sinks the result, so tree-shaking applies; it emits the
   exact per-layer table the README's "you import / ships (gzipped)" section
-  quotes, so those figures have one committed source (matches the `meta`=5.0 kB
+  quotes, so those figures have one committed source (matches the `meta`=5.6 kB
   figure in the edge-libs footprint table).
 - **memory.mjs** peak RSS and retained heap, one child process per library so
   nothing else is loaded, run with `--expose-gc` so retained heap is measured
@@ -87,7 +87,7 @@ Absolute numbers vary by machine and run. The ratios are the point.
 
 | parser | gzipped | direct deps |
 | --- | ---: | ---: |
-| hypertag | 0.7 kB | 0 |
+| hypertag | 0.9 kB | 0 |
 | html5parser | 2.4 kB | 0 |
 | htmlparser2 | 27.6 kB | 5 |
 | parse5 | 47.2 kB | 2 |

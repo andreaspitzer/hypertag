@@ -2,6 +2,12 @@
 // `Tag[]`, zero dependencies, edge-sized. Exposed at `hypertag/parse`.
 const attrPattern = /([\w\-_]+)(?:\s*:?=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/gims
 const commentPattern = /<!--[\s\S]*?-->/g
+// The end of an opening tag: the first `>` outside a quoted value. A quote only opens a value
+// right after `=`, so the apostrophe in `content=it's` is plain text.
+const tagEndPattern = /=\s*(?:"[^"]*"|'[^']*')|>/g
+// Elements whose content is not live markup: raw text, or an inert template.
+const inert = 'script|style|template|textarea|title'
+const inertPattern = new RegExp(`^(?:${inert})$`, 'i')
 
 function extend(tags, options) {
   options = {...options}
@@ -15,7 +21,7 @@ function extend(tags, options) {
 // interleaving - each operation owns its cache, so concurrent operations never mix.
 function parse(source, tags, options, cache) {
   tags = Array.isArray(tags) ? tags : [tags]
-  tags = tags.map(tag => (tag === '*' ? '[^/\\s>]+' : tag))
+  tags = tags.map(tag => (tag === '*' ? '[^/\\s<>]+' : tag))
   options = {
     tagKey: '$tag',
     contentKey: '$content',
@@ -39,32 +45,55 @@ function parse(source, tags, options, cache) {
   return result
 }
 
-function run(source, tags, options) {
-  if (options.content) {
-    return parseWithContent(source, tags, options)
+// One forward pass. A regex finds the next place that matters - a wanted tag, a comment, or an
+// element whose content is not markup - and the scan jumps past it, so a `<link>` inside a script,
+// template or comment is never reported. Every search starts where the last one ended and a missing
+// closer is looked for only once, so the time grows with the length of the page, never its square.
+// An unclosed comment or element hides nothing: malformed input is still read.
+//
+// With `options.content`, each element also carries its content, verbatim, up to its matching
+// close tag. Correct for raw-text elements (script, style, title, textarea); for elements that can
+// nest it is best-effort and stops at the first close tag. An unclosed element is skipped.
+function run(source, tags, {content, tagKey, contentKey}) {
+  const names = tags.join('|')
+  const wanted = new RegExp(`^(?:${names})$`, 'i')
+  const start = new RegExp(`<(!--|(?:${names}|${inert})(?=[\\s/>]))`, 'gi')
+  const closers = new Map()
+  const results = []
+
+  // The next closer of `name` at or after `from`; null when the rest of the page has none.
+  const findClose = (name, from) => {
+    if (!closers.has(name)) {
+      const escaped = name.replace(/[^\w-]/g, '\\$&')
+      closers.set(name, new RegExp(name === '!--' ? '-->' : `</${escaped}\\s*>`, 'gi'))
+    }
+    const pattern = closers.get(name)
+    if (!pattern) return null
+    pattern.lastIndex = from
+    const found = pattern.exec(source)
+    if (!found) closers.set(name, null)
+    return found
   }
 
-  const pattern = new RegExp(`<(?:${tags.join('|')})(?:\\s+[^>]*)?>`, 'igms')
-  return (stripComments(source).match(pattern) || [])
-    .map(tag => parseAttrs(tag, options.tagKey))
-    .filter(x => x)
-}
-
-// Also capture each element's content, up to its matching close tag (a backreference to the
-// opened tag name, case-insensitive). Correct for HTML raw-text (script, style) and escapable
-// raw-text (title, textarea) elements; for elements that can nest it is best-effort and stops
-// at the first close tag. Runs on the RAW source (not comment-stripped) so raw-text content -
-// e.g. a JSON-LD `<script>` body - is preserved verbatim. An unclosed element simply does not
-// match, so malformed input yields fewer results rather than throwing or hanging.
-function parseWithContent(source, tags, options) {
-  const pattern = new RegExp(`(<(${tags.join('|')})(?:\\s+[^>]*)?>)([\\s\\S]*?)</\\2\\s*>`, 'igms')
-  const results = []
-  for (const match of source.matchAll(pattern)) {
-    const attrs = parseAttrs(match[1], options.tagKey)
-    if (attrs) {
-      attrs[options.contentKey] = match[3]
-      results.push(attrs)
+  for (let match = start.exec(source); match; match = start.exec(source)) {
+    const name = match[1].toLowerCase()
+    const isComment = name === '!--'
+    let end = match.index + 2 // for a comment: `<!-->` is already a complete one
+    let tag
+    if (!isComment) {
+      tagEndPattern.lastIndex = start.lastIndex
+      let edge
+      do edge = tagEndPattern.exec(source)
+      while (edge && edge[0] !== '>')
+      if (!edge) break // no later tag can end either
+      end = tagEndPattern.lastIndex
+      if (wanted.test(name)) tag = parseAttrs(source.slice(match.index, end), tagKey)
     }
+    const withContent = tag && content
+    const close = (isComment || withContent || inertPattern.test(name)) && findClose(name, end)
+    if (withContent && close) tag[contentKey] = source.slice(end, close.index)
+    if (tag && (close || !content)) results.push(tag)
+    start.lastIndex = close ? close.index + close[0].length : Math.max(end, start.lastIndex)
   }
   return results
 }
@@ -81,13 +110,16 @@ function parseAttrs(htmlTagText, tagKey = '$tag') {
 
   while ((match = attrPattern.exec(htmlTagText)) !== null) {
     const key = match[1]
-    attrs[key] = match[2] ?? match[3] ?? match[4] ?? true
+    // The first of duplicate attributes wins, as in browsers.
+    if (!Object.hasOwn(attrs, key)) attrs[key] = match[2] ?? match[3] ?? match[4] ?? true
   }
   return attrs
 }
 
 function stripComments(html) {
-  return html.indexOf('<!--') === -1 ? html : html.replace(commentPattern, '')
+  // Nothing after the last `-->` can be a complete comment, so leave it out of the search.
+  const end = html.lastIndexOf('-->') + 3
+  return end === 2 ? html : html.slice(0, end).replace(commentPattern, '') + html.slice(end)
 }
 
 // The default export stays the callable `parse`, with the named helpers also attached as

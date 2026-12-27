@@ -53,6 +53,12 @@ function attrOf(tag, name) {
   return undefined
 }
 
+// A tag's `href`, decoded and resolved, or undefined when it has none.
+function hrefOf(tag, base) {
+  const href = attrOf(tag, 'href')
+  return typeof href === 'string' ? cleanUrl(decode(href), base) : undefined
+}
+
 // property/name -> content over the <meta> tags, first occurrence (document order) winning.
 // Built once per page, so every meta field becomes an O(1) lookup instead of a filtered scan.
 function metaIndexOf(source, cache) {
@@ -81,6 +87,18 @@ function linkIndexOf(source, cache) {
     }
   }
   return index
+}
+
+// The base for the page's relative URLs: its first `<base href>`, itself resolved against the page
+// URL, else the page URL. Like browsers, only an http(s) base counts.
+function baseOf(source, url, cache) {
+  const tag = parse(source, 'base', undefined, cache).find(tag => typeof attrOf(tag, 'href') === 'string')
+  try {
+    const base = new URL(decode(attrOf(tag, 'href')), url)
+    return /^https?:$/.test(base.protocol) ? base.href : url
+  } catch {
+    return url // no href, or not a URL
+  }
 }
 
 // First key with a usable (present, non-empty) value, in preference order.
@@ -117,6 +135,7 @@ extract.compile = ruleset => {
     // per page. Being local to the operation (not shared globally), concurrent extractions never
     // mix state.
     cache ??= new Map()
+    const base = baseOf(source, url, cache)
     let metaIndex
     let linkIndex
     let graph
@@ -140,7 +159,7 @@ extract.compile = ruleset => {
         if (value != null && value !== '') break
         value = undefined
       }
-      out[field] = value == null ? null : normalize(value, url)
+      out[field] = value == null ? null : normalize(value, base)
     }
     return out
   }
@@ -168,12 +187,17 @@ function iconScore(icon) {
 // Monochrome `mask-icon` (a Safari pinned-tab glyph, not a preview icon) and hrefless links are
 // dropped. Returns `{url, rel, sizes, type}` objects.
 function favicons(source, url, cache) {
+  const base = baseOf(source, url, cache)
+  const text = (tag, name) => {
+    const value = attrOf(tag, name)
+    return typeof value === 'string' ? value.toLowerCase() : ''
+  }
   return iconLinks(source, cache)
     .map(tag => ({
-      url: typeof tag.href === 'string' ? cleanUrl(decode(tag.href), url) : undefined,
-      rel: tag.rel.toLowerCase(), // always a string: a link matched by rel*=icon has a rel value
-      sizes: (typeof tag.sizes === 'string' ? tag.sizes : '').toLowerCase(),
-      type: (typeof tag.type === 'string' ? tag.type : '').toLowerCase()
+      url: hrefOf(tag, base),
+      rel: text(tag, 'rel'),
+      sizes: text(tag, 'sizes'),
+      type: text(tag, 'type')
     }))
     .filter(icon => icon.url && !icon.rel.includes('mask-icon'))
     .sort((a, b) => {
@@ -194,6 +218,34 @@ function favicon(source, url, cache) {
     return null
   }
 }
+
+// ---- every og:image / og:video ------------------------------------------------------------
+// The card holds one image; a page may declare several, each followed by its own properties
+// (`og:image:width`, `og:image:alt`, ...). These return them all, in document order.
+const mediaProps = {secure_url: 'secureUrl', width: 'width', height: 'height', alt: 'alt', type: 'type'}
+
+const ogMedia = kind => (source, url, cache) => {
+  const root = `og:${kind}`
+  const base = baseOf(source, url, cache)
+  const items = []
+  for (const tag of parse(source, 'meta', undefined, cache)) {
+    const key = String(attrOf(tag, 'property') ?? attrOf(tag, 'name')).toLowerCase()
+    const value = attrOf(tag, 'content')
+    if (typeof value !== 'string' || value === '') continue
+    const last = items.at(-1)
+    const prop = key.startsWith(`${root}:`) ? key.slice(root.length + 1) : ''
+    if (key === root || prop === 'url' || (prop === 'secure_url' && !last)) {
+      const resolved = normalizers.url(value, base)
+      // `og:image:url` is a synonym of `og:image`; pages often give both for one image.
+      if (key === root || last?.url !== resolved) items.push({url: resolved})
+    } else if (last && Object.hasOwn(mediaProps, prop)) {
+      last[mediaProps[prop]] = prop === 'secure_url' ? normalizers.url(value, base) : sanitize(value)
+    }
+  }
+  return items
+}
+const ogImages = ogMedia('image')
+const ogVideos = ogMedia('video')
 
 // ---- the default rules (the opinion - overridable) ----------------------------------------
 // A superset of the fields a rich link-preview card wants. Every one is pure extraction over the
@@ -251,7 +303,7 @@ function metadata(source, url, options = {}) {
 const oembedLink = select.compile('link[type=application/json+oembed]')
 function oembedOf(source, url, cache) {
   const tag = oembedLink(source, cache)[0]
-  return tag && typeof tag.href === 'string' ? cleanUrl(decode(tag.href), url) : null
+  return (tag && hrefOf(tag, baseOf(source, url, cache))) ?? null
 }
 
 // The host of the resolved page URL (falling back to the base), or null when neither parses.
@@ -273,14 +325,14 @@ function contentType(result) {
   return result.type || 'website'
 }
 
-// The document language from `<html lang="...">`. A non-global exec stops at the first match, and
-// `<html>` sits at the top of the document, so this reads the language without scanning the page.
-const langPattern = /<html[^>]*\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+// The document language from `<html lang="...">`. `<html>` sits at the top of the document, so this
+// reads the first one without scanning the page.
 function langOf(source) {
-  const match = langPattern.exec(source)
-  if (!match) return null
-  const value = match[1] ?? match[2] ?? match[3]
-  return value === '' ? null : value
+  const start = source.search(/<html\s/i)
+  const end = source.indexOf('>', start)
+  if (start === -1 || end === -1) return null
+  const lang = attrOf(parse.parseAttrs(source.slice(start, end)), 'lang')
+  return typeof lang === 'string' && lang !== '' ? lang : null
 }
 
 // The default export stays the callable `metadata`, with the engine, source helpers, default
@@ -297,8 +349,10 @@ Object.assign(metadata, {
   ldName,
   ldUrl,
   favicon,
-  favicons
+  favicons,
+  ogImages,
+  ogVideos
 })
 
 export default metadata
-export {metadata, extract, rules, meta, link, content, attr, ld, ldName, ldUrl, favicon, favicons}
+export {metadata, extract, rules, meta, link, content, attr, ld, ldName, ldUrl, favicon, favicons, ogImages, ogVideos}
