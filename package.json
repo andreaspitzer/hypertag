@@ -1,7 +1,7 @@
 {
   "name": "hypertag",
   "version": "0.1.0",
-  "description": "The fastest, edge-ready way to pull link preview tags from HTML into one card: Open Graph, Twitter cards, JSON-LD, meta tags and favicon – ~5 kB, no DOM, zero dependencies, lowest-memory. Runs on Node, Deno, Bun and Cloudflare Workers.",
+  "description": "The fastest, edge-ready way to pull link preview tags from HTML into one card: Open Graph, Twitter cards, JSON-LD, meta tags and favicon – ~6 kB, no DOM, zero dependencies, lowest-memory. Runs on Node, Deno, Bun and Cloudflare Workers.",
   "keywords": [
     "opengraph",
     "open-graph",

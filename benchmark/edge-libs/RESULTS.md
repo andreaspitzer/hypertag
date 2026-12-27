@@ -25,16 +25,16 @@ npm start           # extraction parity vs open-graph-scraper-lite, over saved f
 
 | library | ship size (gz) | vs hypertag | deps | shape |
 | --- | ---: | ---: | --- | --- |
-| openlink | 4.0 kB | 0.80x | 0 | fetch + extract |
-| **hypertag/meta** | **5.0 kB** | **1x** | **0** | extract (fetch opt-in) |
-| linkpeek | 26.9 kB | 5.4x | htmlparser2 | fetch + extract |
-| open-graph-scraper-lite | 630.8 kB | 126x | cheerio, chardet, validator | extract only |
+| openlink | 4.0 kB | 0.68x | 0 | fetch + extract |
+| **hypertag/meta** | **5.9 kB** | **1x** | **0** | extract (fetch opt-in) |
+| linkpeek | 26.9 kB | 4.6x | htmlparser2 | fetch + extract |
+| open-graph-scraper-lite | 630.8 kB | 107x | cheerio, chardet, validator | extract only |
 
-hypertag/meta ships a **21-field** card (a superset of openlink's extractable field set) in 5.0 kB,
+hypertag/meta ships a **21-field** card (a superset of openlink's extractable field set) in 5.9 kB,
 0 deps. Two honest reads:
-- Against the **true extraction peer** (`open-graph-scraper-lite`), hypertag is **126x smaller** –
+- Against the **true extraction peer** (`open-graph-scraper-lite`), hypertag is **107x smaller** –
   it is cheerio underneath, so "lite" still ships a full parser tree.
-- `openlink` is a hair **smaller** than hypertag/meta *and* fetches. So the honest superlative is
+- `openlink` is **smaller** than hypertag/meta *and* fetches. So the honest superlative is
   scoped: hypertag is the smallest way to **extract** metadata from HTML you already have – not
   the smallest link-preview tool overall. Against openlink the difference is architecture
   (hypertag is extract-only, you keep control of the network step) and extraction breadth, not
@@ -51,7 +51,7 @@ Same task, 6 saved real pages, fields `{title, description, image, url}`:
 
 Identical coverage, and 23/24 identical values. The single difference is `hypertag/meta`
 returning a **cleaner** image URL – it strips the `utm_*` tracking parameters that
-`open-graph-scraper-lite` leaves on Wikipedia's `og:image`. So the 126x size win costs nothing
+`open-graph-scraper-lite` leaves on Wikipedia's `og:image`. So the 107x size win costs nothing
 in fields found or values produced.
 
 ## Speed vs the other extractors (`npm run perf`)

@@ -75,11 +75,27 @@ export declare function favicons(source: string, url?: string): Icon[]
  */
 export declare function favicon(source: string, url?: string): string | null
 
+/** One declared `og:image` or `og:video`, with the properties the page gives for it. */
+export interface Media {
+  url: string
+  secureUrl?: string
+  width?: string
+  height?: string
+  alt?: string
+  type?: string
+}
+
+/** Every `og:image` on the page, in document order. The card holds only the first. */
+export declare function ogImages(source: string, url?: string): Media[]
+
+/** Every `og:video` on the page, in document order. The card holds only the first. */
+export declare function ogVideos(source: string, url?: string): Media[]
+
 /** The default (overridable) rules table. */
 export declare const rules: Rules
 
 export declare namespace metadata {
-  export {extract, meta, link, content, attr, ld, ldName, ldUrl, favicon, favicons, rules}
+  export {extract, meta, link, content, attr, ld, ldName, ldUrl, favicon, favicons, ogImages, ogVideos, rules}
 }
 
 export default metadata

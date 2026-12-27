@@ -10,7 +10,7 @@ export interface ParseOptions {
    * Also capture each element's content, up to its matching close tag, under `contentKey`.
    * Reliable for raw-text (`script`, `style`) and escapable-raw-text (`title`, `textarea`)
    * elements; best-effort (first close tag) for elements that can nest. Unclosed elements are
-   * skipped. Runs on the raw source, so commented-out elements may be matched.
+   * skipped.
    * @default false
    */
   content?: boolean
@@ -32,7 +32,8 @@ export type ParseCache = Map<string, unknown>
 
 /**
  * Parse `source` and return an attribute map for every occurrence of the given
- * tag(s). Pass `'*'` to match every tag.
+ * tag(s). Pass `'*'` to match every tag. Tags inside comments, `script`, `style`, `textarea`,
+ * `title`, `iframe` and `template` are not live markup and are not returned.
  *
  * `cache` (optional) is a caller-owned `Map` that memoizes identical parses of the same
  * source. Create a fresh one per logical operation and thread it through repeated calls; it

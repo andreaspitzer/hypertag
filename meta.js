@@ -44,13 +44,18 @@ const normalizers = {
 
 // ---- fast attribute reads and per-page indexes --------------------------------------------
 // Case-insensitive attribute read: HTML attribute names are case-insensitive and the parser
-// keeps the source's case. Fast path (exact key) first, then a one-time scan.
+// keeps the source's case. Keys are in document order, so the first of duplicates wins.
 function attrOf(tag, name) {
-  if (Object.hasOwn(tag, name)) return tag[name]
   for (const key of Object.keys(tag)) {
-    if (key.toLowerCase() === name) return tag[key]
+    if (key === name || key.toLowerCase() === name) return tag[key]
   }
   return undefined
+}
+
+// A tag's `href`, decoded and resolved, or undefined when it has none.
+function hrefOf(tag, base) {
+  const href = attrOf(tag, 'href')
+  return typeof href === 'string' ? cleanUrl(decode(href), base) : undefined
 }
 
 // property/name -> content over the <meta> tags, first occurrence (document order) winning.
@@ -59,6 +64,7 @@ function metaIndexOf(source, cache) {
   const index = new Map()
   for (const tag of parse(source, 'meta', undefined, cache)) {
     const value = attrOf(tag, 'content')
+    if (typeof value !== 'string') continue
     for (const key of [attrOf(tag, 'property'), attrOf(tag, 'name')]) {
       if (typeof key === 'string') {
         const lowered = key.toLowerCase()
@@ -76,11 +82,26 @@ function linkIndexOf(source, cache) {
     const rel = attrOf(tag, 'rel')
     if (typeof rel !== 'string') continue
     const href = attrOf(tag, 'href')
+    if (typeof href !== 'string') continue
     for (const word of rel.toLowerCase().split(/\s+/)) {
       if (word && !index.has(word)) index.set(word, href)
     }
   }
   return index
+}
+
+// The base for the page's relative URLs: its first `<base href>`, itself resolved against the page
+// URL, else the page URL. Like browsers, only an http(s) base counts. An absurdly long one is
+// ignored: it is copied into every relative URL, so a small page could fill the memory.
+const MAX_BASE = 2048
+function baseOf(source, url, cache) {
+  const tag = parse(source, 'base', undefined, cache).find(tag => typeof attrOf(tag, 'href') === 'string')
+  try {
+    const base = new URL(decode(attrOf(tag, 'href')), url)
+    return /^https?:$/.test(base.protocol) && base.href.length <= MAX_BASE ? base.href : url
+  } catch {
+    return url // no href, or not a URL
+  }
 }
 
 // First key with a usable (present, non-empty) value, in preference order.
@@ -91,6 +112,11 @@ function pickIndex(index, keys) {
   }
   return undefined
 }
+
+// A field holds plain text: a valueless attribute (`true`) or a JSON-LD object is no value, and the
+// next source gets its turn.
+const usable = value =>
+  value != null && value !== '' && value !== true && typeof value !== 'object'
 
 // ---- engine -------------------------------------------------------------------------------
 function extract(source, url, ruleset) {
@@ -117,6 +143,7 @@ extract.compile = ruleset => {
     // per page. Being local to the operation (not shared globally), concurrent extractions never
     // mix state.
     cache ??= new Map()
+    const base = baseOf(source, url, cache)
     let metaIndex
     let linkIndex
     let graph
@@ -137,10 +164,10 @@ extract.compile = ruleset => {
           value = ldLayer.pick(graph, ...src.ldKeys)
           if (src.coerce) value = src.coerce(value)
         }
-        if (value != null && value !== '') break
+        if (usable(value)) break
         value = undefined
       }
-      out[field] = value == null ? null : normalize(value, url)
+      out[field] = value == null ? null : normalize(value, base)
     }
     return out
   }
@@ -158,29 +185,37 @@ const iconLinks = select.compile('link[rel*=icon]')
 // size, then apple-touch-icon (conventionally 180px), then 0. Ties keep document order (stable sort).
 function iconScore(icon) {
   if (icon.type.includes('svg') || icon.sizes === 'any') return Number.POSITIVE_INFINITY
-  const nums = [...icon.sizes.matchAll(/(\d+)\s*x\s*(\d+)/g)].flatMap(m => [Number(m[1]), Number(m[2])])
-  if (nums.length) return Math.max(...nums)
-  if (icon.rel.includes('apple-touch-icon')) return 180
-  return 0
+  let largest = 0
+  for (const [, width, height] of icon.sizes.matchAll(/(\d{1,5})\s*x\s*(\d{1,5})/g)) {
+    largest = Math.max(largest, width, height)
+  }
+  return largest || (icon.rel.includes('apple-touch-icon') ? 180 : 0)
 }
+
+// No real page declares this many icons or images; a hostile one could declare a million.
+const MAX_ITEMS = 100
 
 // Every icon the page declares (`<link rel*=icon>`), resolved against `url` and ranked best-first.
 // Monochrome `mask-icon` (a Safari pinned-tab glyph, not a preview icon) and hrefless links are
 // dropped. Returns `{url, rel, sizes, type}` objects.
-function favicons(source, url, cache) {
+function favicons(source, url, cache = new Map()) {
+  const base = baseOf(source, url, cache)
+  const text = (tag, name) => {
+    const value = attrOf(tag, name)
+    return typeof value === 'string' ? value.toLowerCase() : ''
+  }
   return iconLinks(source, cache)
+    .slice(0, MAX_ITEMS)
     .map(tag => ({
-      url: typeof tag.href === 'string' ? cleanUrl(decode(tag.href), url) : undefined,
-      rel: tag.rel.toLowerCase(), // always a string: a link matched by rel*=icon has a rel value
-      sizes: (typeof tag.sizes === 'string' ? tag.sizes : '').toLowerCase(),
-      type: (typeof tag.type === 'string' ? tag.type : '').toLowerCase()
+      url: hrefOf(tag, base),
+      rel: text(tag, 'rel'),
+      sizes: text(tag, 'sizes'),
+      type: text(tag, 'type')
     }))
     .filter(icon => icon.url && !icon.rel.includes('mask-icon'))
-    .sort((a, b) => {
-      const sa = iconScore(a)
-      const sb = iconScore(b)
-      return sa === sb ? 0 : sb - sa
-    })
+    .map(icon => ({icon, score: iconScore(icon)}))
+    .sort((a, b) => (a.score === b.score ? 0 : b.score - a.score))
+    .map(({icon}) => icon)
 }
 
 // The single best favicon URL. Falls back to `/favicon.ico` at the origin when the page declares
@@ -195,6 +230,48 @@ function favicon(source, url, cache) {
   }
 }
 
+// ---- every og:image / og:video ------------------------------------------------------------
+// The card holds one image; a page may declare several, each followed by its own properties
+// (`og:image:width`, `og:image:alt`, ...). These return them all, in document order.
+const mediaProps = ['width', 'height', 'alt', 'type']
+
+const ogMedia = kind => (source, url, cache = new Map()) => {
+  const root = `og:${kind}`
+  const base = baseOf(source, url, cache)
+  const items = []
+  let current // the item that properties belong to
+  let onlySecure = false // `current` was opened by its secure_url; its plain URL may still follow
+  for (const tag of parse(source, 'meta', undefined, cache)) {
+    const key = [attrOf(tag, 'property'), attrOf(tag, 'name')]
+      .map(value => String(value).toLowerCase())
+      .find(value => value === root || value.startsWith(`${root}:`))
+    if (!key) continue
+    const value = attrOf(tag, 'content')
+    const prop = key.slice(root.length + 1) || 'url' // `og:image:url` is a synonym of `og:image`
+    if (typeof value !== 'string' || value === '') {
+      if (key === root) current = undefined // an empty image: what follows describes nothing
+    } else if (prop === 'url' || prop === 'secure_url') {
+      const resolved = normalizers.url(value, base)
+      if (prop === 'secure_url' && current) {
+        current.secureUrl = resolved
+      } else if (prop === 'url' && onlySecure) {
+        current.secureUrl = current.url
+        current.url = resolved
+        onlySecure = false
+      } else if (current?.url !== resolved) {
+        if (items.length === MAX_ITEMS) break
+        items.push((current = {url: resolved}))
+        onlySecure = prop === 'secure_url'
+      }
+    } else if (current && mediaProps.includes(prop)) {
+      current[prop] = sanitize(value)
+    }
+  }
+  return items
+}
+const ogImages = ogMedia('image')
+const ogVideos = ogMedia('video')
+
 // ---- the default rules (the opinion - overridable) ----------------------------------------
 // A superset of the fields a rich link-preview card wants. Every one is pure extraction over the
 // same one-scan parse, so the card is wide at no real speed or size cost. `publisher` is the
@@ -202,7 +279,7 @@ function favicon(source, url, cache) {
 const rules = {
   title: {text: [meta('og:title', 'twitter:title'), ld('headline', 'name'), content('title')]},
   description: {text: [meta('og:description', 'description', 'twitter:description'), ld('description')]},
-  image: {url: [meta('og:image', 'twitter:image'), ldUrl('image', 'thumbnailUrl')]},
+  image: {url: [meta('og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image'), ldUrl('image', 'thumbnailUrl')]},
   imageAlt: {text: [meta('og:image:alt')]},
   imageWidth: {raw: [meta('og:image:width')]},
   imageHeight: {raw: [meta('og:image:height')]},
@@ -240,7 +317,7 @@ function metadata(source, url, options = {}) {
   const result = runDefault(source, url, cache)
   result.icon = favicon(source, url, cache)
   result.domain = hostname(result.url ?? url)
-  result.lang = langOf(source) ?? (result.locale ? result.locale.split(/[-_]/)[0] : null)
+  result.lang = langOf(source, cache) ?? (result.locale ? result.locale.split(/[-_]/)[0] : null)
   if (oembedDiscovery) result.oembedUrl = oembedOf(source, url, cache)
   result.contentType = contentType(result)
   return result
@@ -251,7 +328,7 @@ function metadata(source, url, options = {}) {
 const oembedLink = select.compile('link[type=application/json+oembed]')
 function oembedOf(source, url, cache) {
   const tag = oembedLink(source, cache)[0]
-  return tag && typeof tag.href === 'string' ? cleanUrl(decode(tag.href), url) : null
+  return (tag && hrefOf(tag, baseOf(source, url, cache))) ?? null
 }
 
 // The host of the resolved page URL (falling back to the base), or null when neither parses.
@@ -273,14 +350,14 @@ function contentType(result) {
   return result.type || 'website'
 }
 
-// The document language from `<html lang="...">`. A non-global exec stops at the first match, and
-// `<html>` sits at the top of the document, so this reads the language without scanning the page.
-const langPattern = /<html[^>]*\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
-function langOf(source) {
-  const match = langPattern.exec(source)
-  if (!match) return null
-  const value = match[1] ?? match[2] ?? match[3]
-  return value === '' ? null : value
+// The document language: the first `<html lang="...">`. Old pages carry several `<html>` tags in
+// conditional comments, not all with a language.
+function langOf(source, cache) {
+  for (const tag of parse(source, 'html', undefined, cache)) {
+    const lang = attrOf(tag, 'lang')
+    if (typeof lang === 'string' && lang !== '') return lang
+  }
+  return null
 }
 
 // The default export stays the callable `metadata`, with the engine, source helpers, default
@@ -297,8 +374,10 @@ Object.assign(metadata, {
   ldName,
   ldUrl,
   favicon,
-  favicons
+  favicons,
+  ogImages,
+  ogVideos
 })
 
 export default metadata
-export {metadata, extract, rules, meta, link, content, attr, ld, ldName, ldUrl, favicon, favicons}
+export {metadata, extract, rules, meta, link, content, attr, ld, ldName, ldUrl, favicon, favicons, ogImages, ogVideos}

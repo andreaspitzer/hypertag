@@ -12,21 +12,21 @@
 // and update the README table in the same commit.
 //
 //   entry              README    ceiling (this budget)   measured at seed
-//   hypertag           6.6 kB    6809 B                  6717 B
-//   hypertag/parse     0.7 kB     767 B                   673 B
-//   hypertag/ld        0.9 kB     972 B                   914 B
-//   hypertag/sanitize  1.4 kB    1484 B                  1422 B
+//   hypertag           7.5 kB    7731 B                  7679 B
+//   hypertag/parse     1.1 kB    1177 B                  1165 B
+//   hypertag/ld        1.4 kB    1484 B                  1410 B
+//   hypertag/sanitize  1.4 kB    1484 B                  1444 B
 //   hypertag/oembed    1.4 kB    1484 B                  1436 B
-//   hypertag/select    1.9 kB    1996 B                  1991 B  (near the 1.9/2.0 boundary)
-//   hypertag/meta      5.0 kB    5171 B                  5073 B
-//   hypertag/fetch     5.1 kB    5273 B                  5235 B
+//   hypertag/select    2.4 kB    2508 B                  2458 B
+//   hypertag/meta      5.9 kB    6092 B                  6019 B
+//   hypertag/fetch     6.0 kB    6195 B                  6179 B
 export const BUDGETS = {
-  hypertag: 6809,
-  'hypertag/parse': 767,
-  'hypertag/ld': 972,
+  hypertag: 7731,
+  'hypertag/parse': 1177,
+  'hypertag/ld': 1484,
   'hypertag/sanitize': 1484,
   'hypertag/oembed': 1484,
-  'hypertag/select': 1996,
-  'hypertag/meta': 5171,
-  'hypertag/fetch': 5273
+  'hypertag/select': 2508,
+  'hypertag/meta': 6092,
+  'hypertag/fetch': 6195
 }

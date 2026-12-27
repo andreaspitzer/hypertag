@@ -38,7 +38,7 @@ function pick(graph, ...keys) {
 // `name`, or an array of either - down to a single name. Returns the input unchanged if it is
 // neither an array nor an object.
 function asName(value) {
-  if (Array.isArray(value)) return asName(value[0])
+  while (Array.isArray(value)) value = value[0]
   if (value && typeof value === 'object') return value.name
   return value
 }
@@ -46,7 +46,7 @@ function asName(value) {
 // Coerce the shapes JSON-LD uses for an image/URL - a string, an object with `url` or
 // `contentUrl`, or an array - down to a single URL string.
 function asUrl(value) {
-  if (Array.isArray(value)) return asUrl(value[0])
+  while (Array.isArray(value)) value = value[0]
   if (value && typeof value === 'object') return value.url ?? value.contentUrl
   return value
 }

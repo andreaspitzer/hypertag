@@ -1,12 +1,12 @@
 # &lt;/hypertag&gt; [![npm-version-badge][]]() [![npm-license-badge][]]()
 
-> **The fastest, edge-ready way to pull link-preview tags from HTML (OpenGraph, `<meta>` and others) – no DOM, zero dependencies, lowest-memory, all in just \~5 kB.**
+> **The fastest, edge-ready way to pull link-preview tags from HTML (OpenGraph, `<meta>` and others) – no DOM, zero dependencies, lowest-memory, all in just \~6 kB.**
 
 You're building a link-preview (unfurl) endpoint, and it has to run on an edge runtime – a Cloudflare Worker, Deno Deploy, a Vercel Edge function. The job itself is narrow: pull a dozen fields – the Open Graph and other meta tags, a little JSON-LD – out of the `<head>`. But a full DOM parser is a lot to bring to it – hundreds of kilobytes to ship, and a whole document tree built and held in memory on every request. What you want is something that stays small, starts fast, and leaves nothing behind between requests.
 
-**hypertag** does exactly that job: give it a URL – or HTML you already fetched – and get the link-preview card back as a plain object: title, description, image, icon and 17 more fields, read from OpenGraph, Twitter cards and JSON-LD. One pass per tag type, no tree, no DOM. Zero dependencies, about 5 kB, no `nodejs_compat` flag, and it holds essentially no memory between requests. Runs on Node, Deno, Bun, and every edge runtime.
+**hypertag** does exactly that job: give it a URL – or HTML you already fetched – and get the link-preview card back as a plain object: title, description, image, icon and 17 more fields, read from OpenGraph, Twitter cards and JSON-LD. One pass per tag type, no tree, no DOM. Zero dependencies, about 6 kB, no `nodejs_compat` flag, and it holds essentially no memory between requests. Runs on Node, Deno, Bun, and every edge runtime.
 
-Under the extractor is a general HTML tag parser you can drop to for raw tags – `parse(html, 'meta')` → plain objects, about 0.7 kB. That floor is why the extractor stays this small; it's there when you want it, but the extractor is the point.
+Under the extractor is a general HTML tag parser you can drop to for raw tags – `parse(html, 'meta')` → plain objects, about 1.1 kB. That floor is why the extractor stays this small; it's there when you want it, but the extractor is the point.
 
 ## 📦 Install
 
@@ -68,18 +68,18 @@ It comes down to one design choice: hypertag builds no document tree. It scans t
 
 | edge link-preview lib | extract speed | ship (gz) | deps | edge | correct /12 |
 | --- | ---: | ---: | ---: | :---: | ---: |
-| **hypertag/meta** | **1x** | **5.0 kB** | **0** | ✅ | **12** |
+| **hypertag/meta** | **1x** | **5.9 kB** | **0** | ✅ | **12** |
 | openlink | 2.8x slower | 4.0 kB | 0 | ✅ | 6 |
 | linkpeek | – | 26.9 kB | 1 | ✅ | – |
 | open-graph-scraper-lite | \~80x slower | 630.8 kB | 3 | ⚠️ flag | 7 |
 
-Two of these fetch the page for you (openlink, linkpeek); hypertag keeps fetching a thin opt-in layer, so you hold the network step – caching, SSRF, antibot. openlink comes closest on size (a hair under at 4.0 kB), but hypertag extracts \~2.8x faster and is the only row that gets every messy case right: numeric and accented entities, `og:` written as `name=`, `utm_*` stripping, relative-URL resolution, and a JSON-LD fallback – at zero dependencies.
+Two of these fetch the page for you (openlink, linkpeek); hypertag keeps fetching a thin opt-in layer, so you hold the network step – caching, SSRF, antibot. openlink is smaller at 4.0 kB, but hypertag extracts \~2.8x faster and is the only row that gets every messy case right: numeric and accented entities, `og:` written as `name=`, `utm_*` stripping, relative-URL resolution, and a JSON-LD fallback – at zero dependencies.
 
-**The tag parser underneath.** The \~0.7 kB `hypertag/parse` core is also the fastest and lightest way to pull raw tags. Same task for every library – from a real \~90 kB page, pull every `<meta>` and `<link>` (all nine return the same 79 tags); one sample run on Node 22, reproducible with `npm run bench`:
+**The tag parser underneath.** The \~1.1 kB `hypertag/parse` core is also the fastest and lightest way to pull raw tags. Same task for every library – from a real \~90 kB page, pull every `<meta>` and `<link>` (all nine return the same 79 tags); one sample run on Node 22, reproducible with `npm run bench`:
 
 | parser | speed | ship (gzip) | peak memory | Workers |
 | --- | ---: | ---: | ---: | :---: |
-| **hypertag/parse** | **1x** | **0.7 kB** | **51.8 MB** | ✅ |
+| **hypertag/parse** | **1x** | **1.1 kB** | **51.8 MB** | ✅ |
 | htmlparser2 | 3.0x slower | 27.6 kB | 58.2 MB | ✅ |
 | node-html-parser | 4.1x slower | 82.9 kB | 65.9 MB | ✅ |
 | cheerio | 65x slower | 489.5 kB | 146.2 MB | ⚠️ flag |
@@ -112,14 +112,14 @@ select(html, 'link[rel=alternate]')             // matching <link> tags, in docu
 
 | you import | ships (gzipped) | for |
 | --- | ---: | --- |
-| `hypertag` | 6.6 kB | everything, batteries included |
-| `hypertag/parse` | 0.7 kB | the core tag parser – any tag or attribute |
-| `hypertag/ld` | 0.9 kB | JSON-LD |
+| `hypertag` | 7.5 kB | everything, batteries included |
+| `hypertag/parse` | 1.1 kB | the core tag parser – any tag or attribute |
+| `hypertag/ld` | 1.4 kB | JSON-LD |
 | `hypertag/sanitize` | 1.4 kB | decode + clean values |
 | `hypertag/oembed` | 1.4 kB | oEmbed endpoints for un-scrapeable pages |
-| `hypertag/select` | 1.9 kB | CSS-like selectors + presets |
-| `hypertag/meta` | 5.0 kB | the whole 21-field link-preview card |
-| `hypertag/fetch` | 5.1 kB | `fromUrl`: fetch, then card |
+| `hypertag/select` | 2.4 kB | CSS-like selectors + presets |
+| `hypertag/meta` | 5.9 kB | the whole 21-field link-preview card |
+| `hypertag/fetch` | 6.0 kB | `fromUrl`: fetch, then card |
 
 Every signature is in the [API reference](docs/api.md).
 
