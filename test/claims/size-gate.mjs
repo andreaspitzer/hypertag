@@ -1,5 +1,5 @@
 // Size claim gate (CI): the README promises a per-layer "you import X -> ships Y (gzipped)"
-// table (~6 kB for the card, 0.9 kB /parse, 5.6 kB /meta, ...). This gate re-measures each public
+// table (~6 kB for the card, 1.1 kB /parse, 5.9 kB /meta, ...). This gate re-measures each public
 // entry point the SAME way benchmark/layer-sizes.mjs does - esbuild --bundle --minify, esm,
 // tree-shaken - gzips it, and FAILS (non-zero exit) if any layer's gzipped bytes exceed its
 // committed budget in ./budgets.mjs. The budgets back the README table with a little headroom,

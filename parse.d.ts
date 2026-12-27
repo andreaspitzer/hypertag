@@ -33,7 +33,7 @@ export type ParseCache = Map<string, unknown>
 /**
  * Parse `source` and return an attribute map for every occurrence of the given
  * tag(s). Pass `'*'` to match every tag. Tags inside comments, `script`, `style`, `textarea`,
- * `title` and `template` are not live markup and are not returned.
+ * `title`, `iframe` and `template` are not live markup and are not returned.
  *
  * `cache` (optional) is a caller-owned `Map` that memoizes identical parses of the same
  * source. Create a fresh one per logical operation and thread it through repeated calls; it

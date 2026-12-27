@@ -1,13 +1,16 @@
 // Core layer (layer 0): the bare tag + attribute parser. One string scan returns a flat
 // `Tag[]`, zero dependencies, edge-sized. Exposed at `hypertag/parse`.
-const attrPattern = /([\w\-_]+)(?:\s*:?=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/gims
+const attrPattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g
 const commentPattern = /<!--[\s\S]*?-->/g
-// The end of an opening tag: the first `>` outside a quoted value. A quote only opens a value
-// right after `=`, so the apostrophe in `content=it's` is plain text.
-const tagEndPattern = /=\s*(?:"[^"]*"|'[^']*')|>/g
-// Elements whose content is not live markup: raw text, or an inert template.
-const inert = 'script|style|template|textarea|title'
-const inertPattern = new RegExp(`^(?:${inert})$`, 'i')
+// Steps through a tag to its end: attribute values are passed over whole, so the first `>` found on
+// its own is the end. A quote only counts right after `=`: `content=it's` is plain text.
+const tagEndPattern = /=\s*(?:"[^"]*"|'[^']*'|[^\s"'>][^\s>]*)|>/g
+// Regions that hold no live markup - comments, raw text, inert templates - and what closes each.
+const inertNames = ['script', 'style', 'template', 'textarea', 'title', 'iframe']
+const inertClosers = new Map([
+  ['!--', /-->/g],
+  ...inertNames.map(name => [name, new RegExp(`</${name}(?=[\\s/>])`, 'gi')])
+])
 
 function extend(tags, options) {
   options = {...options}
@@ -21,7 +24,7 @@ function extend(tags, options) {
 // interleaving - each operation owns its cache, so concurrent operations never mix.
 function parse(source, tags, options, cache) {
   tags = Array.isArray(tags) ? tags : [tags]
-  tags = tags.map(tag => (tag === '*' ? '[^/\\s<>]+' : tag))
+  tags = tags.map(tag => (tag === '*' ? '[^/\\s<>!?][^/\\s<>]*' : tag))
   options = {
     tagKey: '$tag',
     contentKey: '$content',
@@ -46,56 +49,96 @@ function parse(source, tags, options, cache) {
 }
 
 // One forward pass. A regex finds the next place that matters - a wanted tag, a comment, or an
-// element whose content is not markup - and the scan jumps past it, so a `<link>` inside a script,
-// template or comment is never reported. Every search starts where the last one ended and a missing
-// closer is looked for only once, so the time grows with the length of the page, never its square.
-// An unclosed comment or element hides nothing: malformed input is still read.
+// inert element - and the scan jumps past it, so a `<link>` inside a script, template or comment is
+// never reported. Every search starts where the last one ended and a missing closer is looked for
+// only once, so the time grows with the length of the page. An unclosed comment or element hides
+// nothing: malformed input is still read.
 //
-// With `options.content`, each element also carries its content, verbatim, up to its matching
-// close tag. Correct for raw-text elements (script, style, title, textarea); for elements that can
-// nest it is best-effort and stops at the first close tag. An unclosed element is skipped.
+// The price of this speed: other tags are not recognized, so their attribute values are read as if
+// they were markup. An unescaped `<title>` in a `<meta content>` hides the tags up to the next
+// `</title>` when only `link` is wanted. Real pages escape these (none of 2,292 checked was affected).
+//
+// With `options.content`, each element also carries its content, verbatim, up to its next close
+// tag: exact for raw text (script, style, title, textarea), best-effort for elements that can nest.
+// An unclosed element is skipped.
 function run(source, tags, {content, tagKey, contentKey}) {
   const names = tags.join('|')
   const wanted = new RegExp(`^(?:${names})$`, 'i')
-  const start = new RegExp(`<(!--|(?:${names}|${inert})(?=[\\s/>]))`, 'gi')
-  const closers = new Map()
+  const start = new RegExp(`<(!--|(?:${names}|${inertNames.join('|')})(?=[\\s/>]))`, 'gi')
+  const findClose = closeFinder(source)
   const results = []
-
-  // The next closer of `name` at or after `from`; null when the rest of the page has none.
-  const findClose = (name, from) => {
-    if (!closers.has(name)) {
-      const escaped = name.replace(/[^\w-]/g, '\\$&')
-      closers.set(name, new RegExp(name === '!--' ? '-->' : `</${escaped}\\s*>`, 'gi'))
-    }
-    const pattern = closers.get(name)
-    if (!pattern) return null
-    pattern.lastIndex = from
-    const found = pattern.exec(source)
-    if (!found) closers.set(name, null)
-    return found
-  }
-
-  for (let match = start.exec(source); match; match = start.exec(source)) {
+  let match
+  while ((match = start.exec(source))) {
     const name = match[1].toLowerCase()
-    const isComment = name === '!--'
-    let end = match.index + 2 // for a comment: `<!-->` is already a complete one
-    let tag
-    if (!isComment) {
-      tagEndPattern.lastIndex = start.lastIndex
-      let edge
-      do edge = tagEndPattern.exec(source)
-      while (edge && edge[0] !== '>')
-      if (!edge) break // no later tag can end either
-      end = tagEndPattern.lastIndex
-      if (wanted.test(name)) tag = parseAttrs(source.slice(match.index, end), tagKey)
+    if (name === '!--') {
+      // Two back, because `<!-->` is already a whole comment.
+      start.lastIndex = findClose(name, start.lastIndex - 2)?.end ?? start.lastIndex
+      continue
     }
-    const withContent = tag && content
-    const close = (isComment || withContent || inertPattern.test(name)) && findClose(name, end)
-    if (withContent && close) tag[contentKey] = source.slice(end, close.index)
-    if (tag && (close || !content)) results.push(tag)
-    start.lastIndex = close ? close.index + close[0].length : Math.max(end, start.lastIndex)
+    const end = tagEnd(source, start.lastIndex)
+    if (!end) break // no later tag ends either
+    start.lastIndex = end
+    const isWanted = wanted.test(name)
+    const needsClose = inertClosers.has(name) || (isWanted && content)
+    const close = needsClose ? findClose(name, end) : undefined
+    if (close) start.lastIndex = close.end
+    if (!isWanted || (content && !close)) continue
+    const tag = parseAttrs(source.slice(match.index, end), tagKey)
+    if (content && tag) tag[contentKey] = source.slice(end, close.start)
+    if (tag) results.push(tag)
   }
   return results
+}
+
+// The index just past the `>` that ends the tag whose name ends at `from`, or 0 when none does.
+function tagEnd(source, from) {
+  tagEndPattern.lastIndex = from
+  let match
+  do match = tagEndPattern.exec(source)
+  while (match && match[0] !== '>')
+  return tagEndPattern.lastIndex
+}
+
+// Returns `(name, from) => {start, end}`: the next closer of `name` at or after `from`, or
+// undefined. `from` must never go back. The few inert names are searched for directly. Any other
+// name uses an index of all close tags, built once: a page can hold any number of names, and a
+// search for each would be slow.
+function closeFinder(source) {
+  const unclosed = new Set()
+  let index
+  return (name, from) => {
+    const pattern = inertClosers.get(name)
+    if (!pattern) {
+      index ??= indexCloseTags(source)
+      const closers = index.get(name) ?? []
+      while (closers.length && closers.at(-1).start < from) closers.pop()
+      return closers.at(-1)
+    }
+    if (unclosed.has(name)) return undefined
+    pattern.lastIndex = from
+    const match = pattern.exec(source)
+    const end = match && (name === '!--' ? pattern.lastIndex : source.indexOf('>', pattern.lastIndex) + 1)
+    if (end) return {start: match.index, end}
+    unclosed.add(name)
+    return undefined
+  }
+}
+
+// Every close tag by lower-case name, last one first.
+function indexCloseTags(source) {
+  const index = new Map()
+  const pattern = /<\/([^\s/<>]+)(?=[\s/>])/g
+  let match
+  while ((match = pattern.exec(source))) {
+    const end = source.indexOf('>', pattern.lastIndex) + 1
+    if (!end) break
+    const name = match[1].toLowerCase()
+    if (!index.has(name)) index.set(name, [])
+    index.get(name).push({start: match.index, end})
+    pattern.lastIndex = end
+  }
+  for (const closers of index.values()) closers.reverse()
+  return index
 }
 
 function parseAttrs(htmlTagText, tagKey = '$tag') {

@@ -125,10 +125,10 @@ function cleanUrl(url, base) {
   }
   parsed.username = ''
   parsed.password = ''
-  for (const key of [...parsed.searchParams.keys()]) {
-    if (/^utm_/i.test(key)) {
-      parsed.searchParams.delete(key)
-    }
+  const params = [...parsed.searchParams]
+  const kept = params.filter(([key]) => !/^utm_/i.test(key))
+  if (kept.length < params.length) {
+    parsed.search = new URLSearchParams(kept)
   }
   if (parsed.hash) {
     parsed.hash = parsed.hash.replace(/:~:.*$/, '').replace(/^#/, '')

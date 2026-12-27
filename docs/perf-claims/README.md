@@ -8,7 +8,7 @@ gates, and **tracks** the rest. The split is by measurement determinism, not imp
 
 | Claim | Where it's measured | In CI |
 | --- | --- | --- |
-| Per-layer gzipped ship size (`/parse` 0.9 kB … `/meta` 5.6 kB, barrel 7.2 kB) | `test/claims/size-gate.mjs` + `test/claims/budgets.mjs` | ✅ **Gated** (required) |
+| Per-layer gzipped ship size (`/parse` 1.1 kB … `/meta` 5.9 kB, barrel 7.5 kB) | `test/claims/size-gate.mjs` + `test/claims/budgets.mjs` | ✅ **Gated** (required) |
 | Extractor correctness, 12/12 messy cases | `test/claims/correctness-gate.mjs` | ✅ **Gated** (required) |
 | Extraction speed vs competitors ("2.8x", "127x slower") | `benchmark/` (`speed.mjs`) | 📊 Tracked (informational) |
 | Peak / retained memory ("~0 MB retained", the MB table) | `benchmark/` (`memory.mjs`) | 📊 Tracked (informational) |

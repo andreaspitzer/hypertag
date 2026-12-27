@@ -41,7 +41,7 @@
   <g font-size="24" font-weight="700" text-anchor="middle">
     <g transform="translate(410,516)">
       <rect width="180" height="66" rx="33" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
-      <text x="90" y="43" fill="#dfe8f2">~5 kB</text>
+      <text x="90" y="43" fill="#dfe8f2">~6 kB</text>
     </g>
     <g transform="translate(610,516)">
       <rect width="260" height="66" rx="33" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>

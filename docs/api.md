@@ -12,7 +12,7 @@ import {fromUrl, metadata, parse, select} from 'hypertag'
 
 **Exports:** `parse`, `parseAttrs`, `stripComments`, `extend` (core); `select`; `sanitize`, `decode`, `cleanUrl`; `ld`, `asName`, `asUrl`; `metadata`, `extract`, `rules`, `favicon`, `favicons`, `ogImages`, `ogVideos`; `fromUrl`, `oembed`; `oembedEndpoint`, `providers`.
 
-There is **no default export**. Names that would collide across layers stay on their own subpaths rather than the barrel: the `meta` source-helpers (`meta`, `link`, `content`, `attr`, `ld`, `ldName`, `ldUrl`) come only from `hypertag/meta`, and the `pick` / `.compile` helpers only from `hypertag/select` and `hypertag/ld` (so the barrel's `ld` is unambiguously the JSON-LD-layer function). ESM-only with `sideEffects:false`, so tree-shaking trims what you do not use; a size-minimizing consumer imports the specific layer instead (`hypertag/parse` is ~0.9 kB against the barrel's ~7.2 kB).
+There is **no default export**. Names that would collide across layers stay on their own subpaths rather than the barrel: the `meta` source-helpers (`meta`, `link`, `content`, `attr`, `ld`, `ldName`, `ldUrl`) come only from `hypertag/meta`, and the `pick` / `.compile` helpers only from `hypertag/select` and `hypertag/ld` (so the barrel's `ld` is unambiguously the JSON-LD-layer function). ESM-only with `sideEffects:false`, so tree-shaking trims what you do not use; a size-minimizing consumer imports the specific layer instead (`hypertag/parse` is ~1.1 kB against the barrel's ~7.5 kB).
 
 ## `hypertag/meta`
 
@@ -31,9 +31,9 @@ The extractor – the point of the library. Turns HTML into the cooked link-prev
 - `content(...tags)` – an element's text content.
 - `ld(...keys)` / `ldName(...keys)` / `ldUrl(...keys)` – a JSON-LD value, optionally coerced to a name or a URL.
 
-**`favicons(source, url?)` → `Icon[]`** – every `<link rel*=icon>` resolved against `url` and ranked best-first (SVG / `sizes="any"`, then largest raster, then apple-touch-icon; `mask-icon` and hrefless links dropped). `Icon` is `{ url, rel, sizes, type }`.
+**`favicons(source, url?)` → `Icon[]`** – every `<link rel*=icon>` resolved against `url` and ranked best-first (SVG / `sizes="any"`, then largest raster, then apple-touch-icon; `mask-icon` and hrefless links dropped; the first 100 are read). `Icon` is `{ url, rel, sizes, type }`.
 **`favicon(source, url?)` → `string | null`** – the single best icon URL, or `/favicon.ico` at the origin when none is declared, or `null` when there is nothing and no `url`.
-**`ogImages(source, url?)` / `ogVideos(source, url?)` → `Media[]`** – every `og:image` / `og:video` the page declares, in document order (the card holds only the first). `Media` is `{ url }` plus `secureUrl`, `width`, `height`, `alt` and `type` when declared.
+**`ogImages(source, url?)` / `ogVideos(source, url?)` → `Media[]`** – every `og:image` / `og:video` the page declares, in document order (the card holds only the first; at most 100 are returned). `Media` is `{ url }` plus `secureUrl`, `width`, `height`, `alt` and `type` when declared.
 **`rules`** – the default (overridable) rules object.
 
 The `meta` source-helpers (`meta`, `link`, `content`, `attr`, `ld`, `ldName`, `ldUrl`) are exported from this subpath, not from the `hypertag` barrel.
@@ -75,7 +75,7 @@ const embed = endpoint ? await oembed(endpoint) : null   // the provider's embed
 
 ## `hypertag/parse`
 
-The core, and the floor the extractor is built on. Scans HTML once and returns matched tags as plain objects – zero-dependency, edge-sized. Imported on its own (`import parse from 'hypertag/parse'`) it is the ~0.9 kB tiny primitive.
+The core, and the floor the extractor is built on. Scans HTML once and returns matched tags as plain objects – zero-dependency, edge-sized. Imported on its own (`import parse from 'hypertag/parse'`) it is the ~1.1 kB tiny primitive.
 
 **`parse(source, tags, options?, cache?)` → `Tag[]`**
 Scans `source` once and returns every matching tag as a plain object.
@@ -85,7 +85,9 @@ Scans `source` once and returns every matching tag as a plain object.
 - `cache` *(Map, optional)* – a caller-owned memo; identical parses of the same `source` are returned from it. Create one per operation and thread it through; it holds no shared state, so concurrent async operations never mix.
 - **Returns** an array of tags. Each attribute is its string value, or `true` when valueless; the tag name is under `tagKey`; with `content`, the element's content is under `contentKey`.
 
-Tags inside comments, `<script>`, `<style>`, `<textarea>`, `<title>` and `<template>` are not live markup and are not returned; the elements themselves are. A `>` inside a quoted value does not end a tag. The time grows with the length of the input, also for hostile input. One known limit: for speed only the wanted tags are read, so markup written unescaped inside another tag's attribute value (`<div data-x="<link …>">`) is still matched.
+Tags inside comments, `<script>`, `<style>`, `<textarea>`, `<title>`, `<iframe>` and `<template>` are not live markup and are not returned; the elements themselves are. A `>` inside a quoted value does not end a tag. Attribute names are kept as written (`xml:lang`, `:href`); the first of duplicates wins. The time grows with the length of the input, also for hostile input.
+
+**Known limit.** For speed, only the wanted tags are read. Markup written unescaped inside *another* tag's attribute value is therefore taken for real: `<div data-x="<link …>">` yields an extra `link`, and `<meta content="the <title> tag">` can hide the tags up to the next `</title>` when `meta` is not wanted. On 2,292 live pages, including 647 from sites about HTML, this never changed the result. If it matters to you, use a full parser such as parse5.
 
 **`parseAttrs(tagText, tagKey?)` → `Tag | undefined`** – parse a single tag's text (e.g. `'<meta name=x>'`) into an attribute object; `undefined` if it isn't a tag.
 **`stripComments(html)` → `string`** – remove `<!-- … -->` comments.
